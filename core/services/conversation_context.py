@@ -794,7 +794,10 @@ _TICKET_STATUS = re.compile(
     + r"|\b(?:status|progress|number|reference)\s+of\s+(?:my|the)\s+" + _TICKET_WORDS
     + r"|\b(?:what(?:'s|\s+is)|where(?:'s|\s+is))\s+(?:my|the)\s+" + _TICKET_WORDS
     + r"(?:\s+(?:number|status|reference))?\b"
-    + r"|\bis\s+(?:there|my)\s+(?:a\s+|an\s+)?(?:open\s+)?" + _TICKET_WORDS + r"\b", re.I)
+    + r"|\bis\s+(?:there|my)\s+(?:a\s+|an\s+)?(?:open\s+)?" + _TICKET_WORDS + r"\b"
+    + r"|^\W*(?:has|have|was|were|is|are)\s+(?:a|an|the|my|our|this)\s+" + _TICKET_WORDS
+    + r"\s+(?:(?:already|yet)\s+)?(?:been\s+)?(?:created|raised|opened|open|logged|filed|submitted|booked|made)\b",
+    re.I)
 _TICKET_CONTENTS = re.compile(
     r"\bwhat\b[^?.!]{0,40}\b(?:in|included\s+in|on|sent\s+with|shared\s+in|added\s+to)\s+"
     r"(?:the|my|a)\s+" + _TICKET_WORDS
@@ -826,6 +829,10 @@ _ASSESSMENT = re.compile(
 _RELATION = re.compile(
     r"\b(?:related|connected|linked)\s+(?:to|with)\b|\bthe\s+same\s+(?:as|problem|issue|thing|fault)\b"
     r"|\bcaused\s+by\s+the\s+same\b", re.I)
+_REPORTED_RELATION = re.compile(
+    r"^\W*(?:are\s+|could\s+|might\s+|can\s+)(?:these|those|the\s+two)\s+(?:two\s+)?"
+    r"(?:problems?|issues?|symptoms?|faults?)\s+(?:be\s+)?(?:related|connected|linked)\W*$", re.I)
+
 
 
 def conversation_intent(text: str) -> Optional[str]:
@@ -853,6 +860,8 @@ def conversation_intent(text: str) -> Optional[str]:
     # "Is this related to the problem I mentioned earlier?": about the customer's
     # own problems (a question naming a new fault type is answered from evidence).
     # "Is the clicking related to the cooling issue?" names the other problem.
+    if _REPORTED_RELATION.match(value):
+        return "relation"
     if (_RELATION.search(value) and is_question
             and re.search(r"\b(?:earlier|before|first|previous|other)\s+(?:problem|issue)\b"
                           r"|\b(?:problem|issue)\s+i\s+(?:mentioned|described|reported)\b"
@@ -1075,7 +1084,7 @@ def extract_conversation_context(
 _TOPIC_SHIFT = re.compile(
     r"\b(?:i meant|i mean|sorry|actually|correction|instead|rather than|not that one|"
     r"different (?:issue|problem|fault|symptom)|clarify|explained it (?:incorrectly|wrong)|"
-    r"said it wrong|got it wrong|i was wrong|let me correct)\b", re.I)
+    r"said it wrong|got (?:it|that|this) wrong|i was wrong|my mistake|let me correct)\b", re.I)
 # A sentence that only announces a correction ("Wait, I think I explained it
 # incorrectly.", "I should clarify something:") carries no subject of its own.
 _CORRECTION_PREFACE = re.compile(
@@ -1083,8 +1092,8 @@ _CORRECTION_PREFACE = re.compile(
     r"(?:explained|said|described|told\s+you|put)\s+(?:it|that|this)\s+(?:incorrectly|wrong(?:ly)?|badly)\W*$"
     r"|^\W*(?:i\s+(?:should|need\s+to|want\s+to)|let\s+me)\s+(?:clarify|correct)"
     r"(?:\s+(?:something|that|myself|this|one\s+thing))?\W*$"
-    r"|^\W*(?:correction|to\s+clarify)\W*$", re.I)
-_SHIFT_PREFIX = re.compile(r"^\s*(?:(?:sorry|actually|correction|no)\s*[,:-]?\s*)*(?:i\s+meant?\s*(?:that\s*)?)?", re.I)
+    r"|^\W*(?:correction|to\s+clarify|my\s+mistake|i\s+got\s+(?:it|that|this)\s+wrong)\W*$", re.I)
+_SHIFT_PREFIX = re.compile(r"^\s*(?:(?:sorry|actually|correction|my mistake|no)\s*[,:-]?\s*)*(?:i\s+meant?\s*(?:that\s*)?)?", re.I)
 _NEGATED_TAIL = re.compile(
     r"[,;]?\s*(?:and\s+)?not\s+(?:the\s+|a\s+|an\s+)?[a-z/-]+(?:\s+[a-z/-]+)?\s*[.!?]?\s*$", re.I)
 _INSTEAD = re.compile(r"\s*\b(?:instead|rather)\b\s*", re.I)
@@ -1099,7 +1108,7 @@ def topic_shift_query(text: str) -> Optional[str]:
     and claim-selection wording, and it never adds terms.
     """
     value = " ".join(str(text or "").split())
-    if not _TOPIC_SHIFT.search(value):
+    if _CORRECTION_PREFACE.fullmatch(value) or not _TOPIC_SHIFT.search(value):
         return None
     sentences = [x for x in re.split(r"(?<=[.!?:])\s+", value) if x.strip()]
     if len(sentences) > 1:
@@ -1109,7 +1118,7 @@ def topic_shift_query(text: str) -> Optional[str]:
     cleaned = _INSTEAD.sub(" ", cleaned).strip(" ,;")
     cleaned = re.sub(r"\s+([?.!])", r"\1", cleaned)
     words = [w for w in re.findall(r"[a-z]{3,}", cleaned.lower()) if w not in _CONTENT_STOPWORDS]
-    return cleaned if len(words) >= 2 else None
+    return cleaned if len(words) >= 2 or extract_symptoms_from_text(cleaned) else None
 
 
 _MAINTENANCE_TIMING = re.compile(

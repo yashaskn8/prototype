@@ -2,8 +2,8 @@
 from django.test import SimpleTestCase
 
 from core.services.conversation_context import (
-    conversation_title, is_default_title, is_explain_all_request, is_greeting, is_supported_answer, listed_causes,
-    split_pasted_history)
+    conversation_intent, conversation_title, is_default_title, is_explain_all_request, is_greeting, is_supported_answer, listed_causes,
+    split_pasted_history, topic_shift_query)
 from core.services.turn_diagnostics import summarize_turn
 
 
@@ -134,3 +134,21 @@ class ConversationTitleTests(SimpleTestCase):
         self.assertTrue(is_default_title("Inquiry for Split AC Unit 2T"))
         self.assertTrue(is_default_title("Support Inquiry"))
         self.assertFalse(is_default_title("Kitchen unit noise"))
+
+
+class FollowupRoutingTests(SimpleTestCase):
+    def test_passive_ticket_status_stays_separate_from_creation(self):
+        for query in ("Has the service call been filed", "Was my repair ticket already created?"):
+            with self.subTest(query=query):
+                self.assertEqual(conversation_intent(query), "ticket_status")
+        self.assertEqual(conversation_intent("Please open a new ticket"), "ticket_help")
+        self.assertIsNone(conversation_intent("Was the electrical panel serviced?"))
+
+    def test_reported_issue_relationship_stays_a_conversation_question(self):
+        self.assertEqual(conversation_intent("Could those issues be related?"), "relation")
+        self.assertIsNone(conversation_intent("Could relay terminals be related?"))
+
+    def test_an_explicit_correction_keeps_only_the_new_report(self):
+        self.assertEqual(topic_shift_query("My mistake: the unit is rattling"), "the unit is rattling")
+        self.assertEqual(topic_shift_query("I got this wrong. It is vibrating"), "It is vibrating")
+        self.assertIsNone(topic_shift_query("My mistake!"))
